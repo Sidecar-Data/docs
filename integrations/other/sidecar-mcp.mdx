@@ -5,7 +5,7 @@ description: "Connect the Sidecar MCP server to an external agent harness or AI 
 icon: "robot"
 ---
 
-The Sidecar MCP server gives AI agents live access to your data catalog: dbt models, warehouse tables, dashboards, column-level lineage, and your team's knowledge base. Ask "what feeds the revenue dashboard?" or "what breaks if I change this column?" and the agent answers from the same cross-tool context Sidecar has.
+The Sidecar MCP server gives AI agents live access to your data catalog: dbt models, warehouse tables, dashboards, column-level lineage, your team's knowledge base, and your context repo. Ask "what feeds the revenue dashboard?" or "what breaks if I change this column?" and the agent answers from the same cross-tool context Sidecar has.
 
 <Info>
   This is not the Agent Console MCP setup. To give Sidecar agents access to an
@@ -127,8 +127,8 @@ data, dbt models or sources, BI assets, lineage, or business definitions.
   work complete.
 - For open-ended discovery, start with the catalog overview, then search and
   fetch detailed asset context as needed. Use linked tests, tickets, team
-  discussions, knowledge-base content, and Context Garage content when relevant
-  to explain business intent.
+  discussions, and knowledge-base content when relevant to explain business
+  intent.
 - If Sidecar returns multiple matches, disambiguate them using their identifiers
   and source systems. Do not silently choose a similarly named asset.
 - Treat Sidecar as the source of truth for cataloged metadata and cross-tool
@@ -144,6 +144,29 @@ data, dbt models or sources, BI assets, lineage, or business definitions.
 If your AI client supports reusable skills or rules, you can use the same text
 there instead. Scope it to data and dbt work so Sidecar is invoked when its
 catalog context is useful.
+
+### Point your agent at your context repo
+
+If your account has a context repo, your agent can list, read, and search its
+files the way it works in a local repo. These are the files you see on the
+**Context Repo** page in Sidecar. Add the following block to the same
+instruction file, or to a Claude project's instructions, so the agent reads the
+repo before it answers questions about your data.
+
+```markdown
+## Start from the Sidecar context repo
+
+For questions about our company's data, such as what a table holds, how to join
+tables, or how to calculate a metric, start with the Sidecar context repo.
+
+1. Read the repo's root `AGENTS.md` with `read_context_repo_file`.
+2. Find the docs for the tables in the question with `grep_context_repo` or
+   `list_context_repo`, and read them.
+3. Build your SQL from the sample SQL in those docs.
+
+If the repo has no docs for a table, use the Sidecar catalog tools instead,
+starting with `resolve_asset_id` and `describe_asset`.
+```
 
 ## What you can ask
 
@@ -164,8 +187,10 @@ Once connected, try prompts like:
 | `inspect_lineage_details` | Upstream and downstream lineage graph for an asset |
 | `calculate_downstream_impact` | Blast-radius analysis for a change |
 | `get_column_lineage` | Column-level lineage for a specific column |
-| `get_context_repo` | The semantic contract deployed to this token's Context Garage |
 | `list_knowledge_base_files` / `get_knowledge_base_file_content` | Browse and read your team's knowledge base |
+| `list_context_repo` | List a folder of your context repo, or the files that match a glob |
+| `read_context_repo_file` | Read a context repo file with line numbers, up to 40 KB per call |
+| `grep_context_repo` | Search your context repo with a regular expression |
 | `load_skill` | Load a Sidecar development guide into the agent's context |
 
 All tools are read-only — the server never modifies your catalog or warehouse.
@@ -174,6 +199,7 @@ All tools are read-only — the server never modifies your catalog or warehouse.
 
 - **401 / authentication errors** — your token expired or the OAuth session lapsed. Re-run the login (OAuth) or create a fresh token.
 - **Search returns nothing** — call `get_catalog_overview` first to see what's actually in the catalog for your account; your user may not have access to the workspace you expect.
+- **Context repo tools return a 403 error.** A token created before Sidecar added these tools doesn't carry the scope they need. Create a new token, or connect with OAuth.
 - **OAuth login never opens or loops** — confirm the URL is exactly `https://service-mcp.sidecardata.com/sidecar/mcp` and that your client is up to date. Codex does not currently support OAuth with Sidecar — use a token instead.
 - Still stuck? Contact [support@sidecardata.com](mailto:support@sidecardata.com).
 
