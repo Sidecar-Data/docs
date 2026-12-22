@@ -27,7 +27,7 @@
 - Bold for UI elements: Click **Settings**
 - Code formatting for file names, commands, paths, and code references
 
-## Content boundaries
+## Documentation scope
 
 {/* Define what should and shouldn't be documented */}
 {/* Example: Don't document internal admin features */}
