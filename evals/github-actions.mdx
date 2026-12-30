@@ -1,0 +1,58 @@
+---
+title: Run evals in GitHub Actions
+description: "Compare a dbt pull request against production using evals/<suite>.yml"
+icon: "github"
+---
+
+Use this when `evals/<suite>.yml` already lives in your dbt repository ([put evals in your repo](/evals/overview#put-evals-in-your-dbt-repo-optional)).
+
+On each pull request, the Sidecar Eval action:
+
+1. Uses **production** `manifest.json` (and `catalog.json` if you have it) as the baseline
+2. Builds the PR branch with your **CI** dbt target and generates docs
+3. Runs evals for cases your change can affect
+4. Comments on the PR with what regressed, improved, or stayed the same
+
+By default the job is **informational** and does not fail the build. Set `fail-on-regression: "true"` on the action when you want failures to block merges.
+
+## Secrets and tokens
+
+Add these as repository secrets (names can match your existing CI):
+
+| Secret | Used for |
+| --- | --- |
+| `ANTHROPIC_API_KEY` | Running the eval agent |
+| `SIDECAR_MCP_TOKEN` | Uploading results to Sidecar (create a token in **Users → Tokens** in the Sidecar app) |
+| Warehouse credentials | Whatever your `profiles.yml` CI target needs (Snowflake, BigQuery, etc.) |
+
+## Example workflow
+
+Copy [the example workflow](https://github.com/Sidecar-Data/arbiter/blob/main/examples/github/sidecar-eval.yml) into `.github/workflows/sidecar-eval.yml` and adjust:
+
+- How you **download production artifacts** (`baseline-state`)
+- `suite` to match your file (`evals/<suite>.yml`)
+- `adapter` (`snowflake`, `bigquery`, `databricks`, etc.)
+- `baseline-target` and `candidate-target` in your dbt profile
+
+```yaml
+      - uses: Sidecar-Data/arbiter@main
+        with:
+          suite: generated
+          adapter: snowflake
+          baseline-state: prod-artifacts
+          baseline-target: prod
+          candidate-target: ci
+          sidecar-token: ${{ secrets.SIDECAR_MCP_TOKEN }}
+```
+
+Build every model your eval **scope** can touch on the CI target before the action runs. Missing models in CI will break agent queries.
+
+## Useful action settings
+
+| Input | When to change it |
+| --- | --- |
+| `select` | Default `impacted` runs only cases affected by the manifest diff; use `all` to run the full suite |
+| `fail-on-regression` | Set to `"true"` to fail the check on regressions |
+| `upload` | Default `"true"` sends the compare result to Sidecar; set `"false"` if you only want the PR comment |
+
+If a case is marked **REVIEW ORACLE**, a model change may have changed the business definition. Confirm the **expected** value in `evals/<suite>.yml` still matches what you intend before merging.

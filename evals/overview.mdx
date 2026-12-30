@@ -1,0 +1,66 @@
+---
+title: Sidecar Eval
+description: "Build questions, score AI answers on your dbt models, and run checks on pull requests"
+icon: "clipboard-check"
+---
+
+Sidecar Eval tests whether an AI can answer business questions using your dbt project and warehouse. You review questions and expected answers; only **approved** questions count toward your score.
+
+## Before you start
+
+- Connect your [data warehouse](/integrations/data-warehouses/snowflake) and [dbt](/integrations/transformation/dbt-core) (or dbt Cloud) in Sidecar.
+- To use GitHub, install the Sidecar GitHub App on the org or account that owns your dbt repo and connect it in Sidecar.
+
+## Build your question bank
+
+<Steps>
+  <Step title="Generate questions">
+    In Sidecar, start **Sidecar Eval** generation. New questions are added as **drafts**.
+  </Step>
+  <Step title="Review each question">
+    Open the question bank. For each draft, check the question, reference SQL, and **expected** value.
+
+    - **Approve** when the expected answer is correct. Approved questions are included in runs.
+    - **Reject** when you do not want the question. Rejected questions are not scored.
+  </Step>
+  <Step title="Run evals">
+    Run evals from Sidecar when you want a fresh result. Sidecar can also run approved questions on a daily schedule. Your eval **score** reflects the latest scheduled run when one exists.
+  </Step>
+</Steps>
+
+| Status | Runs in scored evals? |
+| --- | --- |
+| Draft | No |
+| Approved | Yes |
+| Rejected | No |
+
+## Put evals in your dbt repo (optional)
+
+Many teams keep the suite next to their dbt project as `evals/<suite>.yml` (for example `evals/generated.yml`).
+
+1. In Sidecar, choose the **GitHub repository** for evals and **export**. Sidecar opens a pull request with the suite file; merge when it looks right.
+2. The file lists **draft** and **approved** cases. Rejected cases are not exported.
+3. In git, remove a case from the YAML if you no longer want it. Set `status: approved` on cases that should run in CI.
+
+If the file in GitHub was changed outside Sidecar, Sidecar may show **out of sync**. Use **import** (GitHub is source of truth) or **overwrite** (Sidecar is source of truth) in Sidecar before exporting again.
+
+Minimal case shape:
+
+```yaml
+suite: generated
+scope:
+  select: [orders, customers]
+cases:
+  - key: completed_revenue_q1
+    question: "What was total completed revenue in Q1?"
+    answer_type: number
+    reference_sql: |
+      select sum(amount) from {{ ref('orders') }}
+      where status = 'completed'
+    expected: 8734.59
+    status: approved
+```
+
+## Check pull requests with GitHub Actions
+
+Add a workflow so each PR compares your branch against production evals. See [Run evals in GitHub Actions](/evals/github-actions).
