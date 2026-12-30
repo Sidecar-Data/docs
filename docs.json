@@ -87,6 +87,14 @@
               "products/agents/contract-agent",
               "products/agents/sidecar-engineer/jira-quickstart"
             ]
+          },
+          {
+            "group": "Sidecar Eval",
+            "pages": [
+              "evals/overview",
+              "evals/github",
+              "evals/github-actions"
+            ]
           }
         ]
       },

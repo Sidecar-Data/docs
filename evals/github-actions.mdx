@@ -1,0 +1,122 @@
+---
+title: Run evals in GitHub Actions
+description: "Compare a dbt pull request against production and upload results to Sidecar"
+icon: "github"
+---
+
+## What the GitHub Action does
+
+On each pull request, the [Sidecar Eval action](https://github.com/Sidecar-Data/arbiter/tree/main) (`Sidecar-Data/arbiter`):
+
+1. Loads **baseline** dbt artifacts (usually production / `main`)
+2. Builds the **candidate** branch and generates docs for CI
+3. Runs **`sidecar eval compare`** for cases in `evals/<suite>.yml` that your manifest change can affect
+4. Posts or updates a **single PR comment** and a job summary (`regressed`, `improved`, unchanged)
+5. Optionally **uploads** the compare summary to Sidecar (S3 behind the API)
+
+By default the check is **informational** (`fail-on-regression: false`). Set `fail-on-regression: true` when you want the workflow to fail on regressions.
+
+This path is for **branch safety**, not the same as your **daily product score**. Compare runs on every PR; the score in Sidecar comes from **scheduled** runs of **approved** questions. GitHub Actions uploads are stored for analysis and do not appear in customer run history or the overview score API.
+
+## Prerequisites
+
+- `evals/<suite>.yml` in the repo (see [Manage evals in GitHub](/evals/github))
+- Baseline `manifest.json` (and ideally `catalog.json`) from production — same artifacts you use for slim CI
+- Warehouse secrets for the **CI** target your workflow uses
+- `ANTHROPIC_API_KEY` for the agent during compare
+- **Sidecar token** with `eval:write` for upload (MCP token from the Sidecar app, or `sidecar login` token in secrets)
+
+Connect the **GitHub App** in Sidecar if you also use [export/import](/evals/github) for the question bank.
+
+## Example workflow
+
+Copy and adapt from the [arbiter example](https://github.com/Sidecar-Data/arbiter/blob/main/examples/github/sidecar-eval.yml):
+
+```yaml
+name: sidecar-eval
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      SIDECAR_MCP_TOKEN: ${{ secrets.SIDECAR_MCP_TOKEN }}
+      SNOWFLAKE_ACCOUNT: ${{ secrets.SNOWFLAKE_ACCOUNT }}
+      SNOWFLAKE_USER: ${{ secrets.SNOWFLAKE_USER }}
+      SNOWFLAKE_PRIVATE_KEY: ${{ secrets.SNOWFLAKE_PRIVATE_KEY }}
+      DBT_PROFILES_DIR: ${{ github.workspace }}/ci
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch production artifacts
+        run: ./scripts/fetch-prod-artifacts.sh prod-artifacts
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install dbt-snowflake
+
+      - run: dbt build --target ci
+      - run: dbt docs generate --target ci
+
+      - uses: Sidecar-Data/arbiter@main
+        with:
+          suite: generated
+          adapter: snowflake
+          baseline-state: prod-artifacts
+          baseline-target: prod
+          candidate-target: ci
+          sidecar-token: ${{ secrets.SIDECAR_MCP_TOKEN }}
+          upload: "true"
+          sidecar-api-url: https://api.sidecardata.com
+```
+
+Adjust `suite`, adapter, targets, and secret names for your project.
+
+## Action inputs (common)
+
+| Input | Purpose |
+| --- | --- |
+| `suite` | Suite name; file is `evals/<suite>.yml` |
+| `baseline-state` | Directory with baseline `manifest.json` |
+| `baseline-target` / `candidate-target` | dbt profile targets (e.g. `prod` vs `ci`) |
+| `adapter` | Pip extra: `snowflake`, `bigquery`, `databricks`, etc. |
+| `select` | `impacted` (default) or `all` cases |
+| `fail-on-regression` | `false` = informational check |
+| `upload` | Send compare summary to Sidecar (`true` by default) |
+| `sidecar-api-url` | API base URL |
+| `sidecar-token` | MCP or CLI token with `eval:write` |
+
+## Upload payload
+
+When `upload` is true, the action `POST`s to `/api/v1/sidecar-eval/runs/upload/` with:
+
+- `source: github_actions`
+- `run_id` — GitHub Actions run id
+- `document` — compare summary JSON (`regressed`, `improved`, `statuses`, …)
+- `report` — markdown report text
+
+Sidecar stores the object in private storage and keeps an internal record. It does **not** add a row to the same **run history** or **score** APIs used for scheduled and manual eval runs in the app.
+
+## Run full eval locally in CI (optional)
+
+For a full agent run (not just compare), install the CLI in a job and use the same secrets:
+
+```bash
+sidecar eval run --suite generated --target ci --upload
+```
+
+Use **`--upload`** with `sidecar login` or `SIDECAR_MCP_TOKEN` so the run document lands in Sidecar under the CLI upload path. That **does** participate in run history and can affect score until a scheduled run exists.
+
+## Oracle review on PRs
+
+When a model change alters business logic, compare may flag **REVIEW ORACLE** on a case: reference SQL depends on changed nodes. Treat that as “confirm the expected answer still matches the business definition,” not as an automatic failure.
+
+See the [arbiter README](https://github.com/Sidecar-Data/arbiter#compare-a-branch-against-whats-deployed) for compare semantics and isolation between baseline and candidate.

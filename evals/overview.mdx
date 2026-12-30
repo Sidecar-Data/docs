@@ -1,0 +1,84 @@
+---
+title: Sidecar Eval overview
+description: "Measure whether an AI can answer your business questions from your dbt project"
+icon: "clipboard-check"
+---
+
+## What Sidecar Eval measures
+
+Sidecar Eval checks whether a fixed AI agent can answer **your** business questions using only your dbt models, docs, and warehouse. You define questions with **reference SQL** and an **expected** answer. The agent runs in a sandbox; Arbiter scores each attempt against the reference without exposing the oracle to the agent.
+
+Use it to:
+
+- Build a **warm-start question bank** after generation and review
+- Track a **daily score** on approved questions in production
+- Catch **regressions** on pull requests before merge
+
+The open-source CLI and GitHub Action live in the [Sidecar Eval (arbiter)](https://github.com/Sidecar-Data/arbiter) repository. Sidecar can also hold the question bank, run evals on a schedule, and store results for your tenant.
+
+## Question bank and case status
+
+Each customer has **one question bank**. A bank is a suite of **cases** (one question + reference SQL + expected value).
+
+| Status | Meaning | Included in scored runs? | In exported `evals/<suite>.yml`? |
+| --- | --- | --- | --- |
+| **draft** | Generated or edited; not reviewed yet | No | Yes (optional, for review in git) |
+| **approved** | Reviewed; reference SQL and expected are trusted | Yes | Yes |
+| **rejected** | Reviewed; you do not want this case used | No | No — omit from export |
+
+### Why `rejected` exists when you can delete a case in GitHub
+
+**Rejected** is for the **in-Sidecar review** phase, before or between exports:
+
+- It records “we looked at this and said no” without losing context when Sidecar **regenerates** drafts. Approved cases stay frozen; draft and rejected cases can refresh, but **rejected stays rejected** so the same bad idea is not promoted back to draft silently.
+- Once the bank is **exported to GitHub**, the reviewed artifact is `evals/<suite>.yml`. Cases you do not want should be **removed from that file** (or never merged in the PR). You do not need a `rejected` field in git — deletion or omission is the source-of-truth edit.
+
+**Generate → approve → run** use the bank in Sidecar. Export to GitHub is **on demand** and **optional**; see [Manage evals in GitHub](/evals/github).
+
+## Typical warm-start flow
+
+<Steps>
+  <Step title="Connect dbt and the warehouse">
+    Sidecar needs your dbt artifacts and warehouse profile the same way as analytics in the app. Connect [dbt Cloud](/integrations/transformation/dbt-cloud) or [dbt Core](/integrations/transformation/dbt-core) and your [data warehouse](/integrations/data-warehouses/snowflake).
+  </Step>
+  <Step title="Connect GitHub (for export or CI)">
+  Install the Sidecar GitHub App on the organization or user that owns the repo where you want `evals/<suite>.yml` or GitHub Actions runs. You need an **approved** GitHub connection in Sidecar.
+  </Step>
+  <Step title="Generate draft questions">
+  Trigger generation from Sidecar (API or upcoming UI). Sidecar imports drafts into your question bank. Only **approved** questions are scored.
+  </Step>
+  <Step title="Approve or reject">
+  Review each draft. Approve cases that have a correct **expected** value. Reject cases you do not want in the bank.
+  </Step>
+  <Step title="Run and read the score">
+  Run approved questions manually or on Sidecar’s **daily schedule**. The overview **score** is **gate pass rate** from the latest completed scheduled run (or the latest manual run until a scheduled run exists). Trend uses scheduled runs only.
+  </Step>
+  <Step title="Export to git (optional)">
+  When ready, [export the bank to GitHub](/evals/github) as `evals/<suite>.yml` on a Sidecar pull request. Merge when your team is happy with the YAML.
+  </Step>
+</Steps>
+
+## Local CLI (dbt repo)
+
+For local development without the Sidecar API:
+
+```bash
+uv tool install "sidecar-eval[snowflake]"   # or your dbt adapter extra
+cd your-dbt-project
+dbt build && dbt docs generate
+sidecar eval init
+sidecar login                                 # or SIDECAR_MCP_TOKEN in CI
+sidecar eval generate --suite generated
+sidecar eval run --suite generated
+```
+
+Suite format and `approved` vs `draft` in YAML match [arbiter’s suite docs](https://github.com/Sidecar-Data/arbiter#writing-a-suite). Commit `evals/*.yml` like application code.
+
+## Authentication for the Sidecar API
+
+Customer eval APIs live under `/api/v1/sidecar-eval/`. Use your **web session**, or a **Sidecar MCP / CLI token** with:
+
+- `eval:read` — question bank, score, history, artifacts
+- `eval:write` — generate, approve, reject, run, upload, GitHub export
+
+Re-run `sidecar login` after your organization enables eval scopes so your stored token picks them up.
