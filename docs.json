@@ -92,7 +92,6 @@
             "group": "Sidecar Eval",
             "pages": [
               "evals/overview",
-              "evals/github",
               "evals/github-actions"
             ]
           }
